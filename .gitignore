@@ -1,0 +1,11 @@
+build/
+*.o
+Local-Quen4-35B-Apple-M4-Engine
+Apple-M4-Qwen4-35B
+.DS_Store
+*.gguf
+*.tar.gz
+*.part
+*.fresh
+*.aria2
+*.html
