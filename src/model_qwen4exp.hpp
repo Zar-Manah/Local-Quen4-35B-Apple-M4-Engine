@@ -37,7 +37,7 @@ struct Qwen4State {
     std::vector<CheckpointSnapshot> checkpoints;
 
     int32_t n_past = 0;
-    int32_t max_ctx = 32768;
+    int32_t max_ctx = 131072;
     int32_t n_head_kv = 2;
     int32_t head_dim = 256;
     int32_t idx_dim = 128;
@@ -46,7 +46,7 @@ struct Qwen4State {
     int32_t hc_dim = 8192;
     int32_t max_checkpoints = 4;
 
-    void init(const ModelParams& p, int32_t init_kv_cap = 4096, int32_t max_ctx_in = 32768);
+    void init(const ModelParams& p, int32_t init_kv_cap = 4096, int32_t max_ctx_in = 131072);
     void reset();
     void ensure_kv_capacity(int32_t needed_len);
     void save_checkpoint(const std::vector<int32_t>& prompt_tokens);

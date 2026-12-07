@@ -8,7 +8,7 @@
 
 **The world's best engine for running `Qwen4-35B-A3B` (`qwen4exp` 35B MoE + Hyper-Connections + PLE + QSA) locally on 16 GB unified-memory Apple Silicon M4 & M5 devices using CPU & direct NVMe SSD streaming — running cleanly with zero swap where GPU/Metal runners cannot fit in RAM.**
 
-A `36.01 GB` Q4_K_M `Qwen4-35B-A3B` GGUF (`2.25 GiB` hot backbone + `13.11 GiB` `Q5_0` Per-Layer Embeddings + `18.16 GiB` sparse experts across 40 layers, 256 experts, top-8 routing) physically exceeds the entire 16 GB unified memory of base Apple Silicon M4 and M5 machines. Standard GPU/Metal engines (`MLX`, Metal `llama.cpp`) cannot load a 36 GB model into 16 GB unified VRAM without immediate out-of-memory failures or catastrophic swap thrashing. `Local-Quen4-35B-Apple-M4-Engine` solves this directly from first principles: it pins only the `~2.25 GiB` active backbone in RAM (`mlock`), isolates the `13.11 GiB` PLE hash table and `18.16 GiB` sparse experts behind `MADV_RANDOM` + `F_RDAHEAD=0` NVMe `mmap`, and streams active slices asynchronously on demand with **`0.00 MB` swap** up to `32,768+` context (architecture supports `1M` GGUF positions).
+A `36.01 GB` Q4_K_M `Qwen4-35B-A3B` GGUF (`2.25 GiB` hot backbone + `13.11 GiB` `Q5_0` Per-Layer Embeddings + `18.16 GiB` sparse experts across 40 layers, 256 experts, top-8 routing) physically exceeds the entire 16 GB unified memory of base Apple Silicon M4 and M5 machines. Standard GPU/Metal engines (`MLX`, Metal `llama.cpp`) cannot load a 36 GB model into 16 GB unified VRAM without immediate out-of-memory failures or catastrophic swap thrashing. `Local-Quen4-35B-Apple-M4-Engine` solves this directly from first principles: it pins only the `~2.25 GiB` active backbone in RAM (`mlock`), isolates the `13.11 GiB` PLE hash table and `18.16 GiB` sparse experts behind `MADV_RANDOM` + `F_RDAHEAD=0` NVMe `mmap`, and streams active slices asynchronously on demand with **`0.00 MB` swap** up to `131,072` default context (`4,096`-token dynamic KV growth, architecture supports `1M` GGUF positions).
 
 ---
 
@@ -125,7 +125,7 @@ flowchart LR
 * `-m, --model PATH`: Path to `qwen4exp` GGUF file (auto-searches `./`, `./models/`, `$HOME/Models/`).
 * `-t, --threads N`: Compute worker threads (default `8`).
 * `--prefetch-threads N`: Async NVMe prefetcher threads (`0` disables, default `2`).
-* `-c, --ctx, --ctx-size N`: Maximum context length (default `32768`).
+* `-c, --ctx, --ctx-size N`: Maximum context length (default `131072`, allocated dynamically from `4096`).
 * `-n, --max-tokens N`: Maximum generated tokens (`-1` unlimited, default `-1`).
 * `--temp F`: Sampling temperature (`0` for greedy, default `0.6`).
 * `--top-k N` / `--top-p F` / `--min-p F`: Top-k (default `20`), nucleus top-p (default `0.95`), optional min-p (default `0.0`).

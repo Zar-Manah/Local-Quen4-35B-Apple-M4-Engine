@@ -54,7 +54,7 @@ void print_usage() {
         "  --dump-tokens            Print exact prompt token IDs to stderr\n"
         "  -t, --threads N          Worker threads (default: 8)\n"
         "  --prefetch-threads N     Async NVMe prefetcher (0=off, default: 2)\n"
-        "  -c, --ctx, --ctx-size N  Max context size (default: 32768)\n"
+        "  -c, --ctx, --ctx-size N  Max context size (default: 131072)\n"
         "  -n, --max-tokens N       Max generated tokens (-1 = unlimited, default: -1)\n"
         "  --temp F                 Temperature (default: 0.6; use 0 for greedy)\n"
         "  --top-k N                Top-k (default: 20)\n"
@@ -171,7 +171,7 @@ int main(int argc, char** argv) {
     std::string effort = "high";
     int port = 8080;
     int threads = 8;
-    int32_t max_ctx = 32768;
+    int32_t max_ctx = 131072;
     int32_t max_checkpoints = 4;
     int bench_pp = 512;
     int bench_tg = 64;

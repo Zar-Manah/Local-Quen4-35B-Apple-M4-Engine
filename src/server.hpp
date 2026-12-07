@@ -44,7 +44,7 @@ public:
     Qwen4Server(Qwen4ExpModel& model,
                 const Qwen4Tokenizer& tok,
                 M4ThreadPool& pool,
-                int32_t max_ctx = 32768,
+                int32_t max_ctx = 131072,
                 int32_t max_checkpoints = 4,
                 bool inline_think = true,
                 bool verbose_tokens = false);
