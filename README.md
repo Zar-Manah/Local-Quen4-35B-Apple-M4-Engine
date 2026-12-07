@@ -38,6 +38,7 @@ Measured directly on 16 GB Apple Silicon M4 running interactive `--chat` agentic
 ## Why It Outperforms Generic Runners on 16 GB
 
 * **Zero-Swap Streaming of a `36.01 GB` Model in `16 GB` RAM:** Pins only the `2.25 GiB` active backbone (`mlock`), keeps macOS unified GPU memory free, and pages `13.11 GiB` of `Q5_0` PLE n-gram tables and `18.16 GiB` of sparse experts directly from NVMe (`MADV_RANDOM`, `F_RDAHEAD=0`) using a 2-thread non-blocking `AsyncExpertPrefetcher` (`MADV_WILLNEED` across `gate + up + down`).
+* **Cooler Sustained Thermals on Fanless Apple Silicon:** Unlike Metal/GPU runners that saturate unified GPU cores and memory bandwidth continuously (often heating fanless Apple Silicon systems rapidly even on smaller models), keeping the GPU idle while streaming sparse MoE slices with `0.00 MB` swap avoids sustained GPU power draw and swap-thrashing heat during long sessions *(formal `powermetrics` thermal comparison planned)*.
 * **Exact `qwen4exp` Architecture Implementation (`ggml`-Free C++20):**
   * **4-Stream Hyper-Connections (`hc = 4`, `low_rank = 256`):** Grouped per-stream RMSNorm, SiLU gating, and `2 * sigmoid` stream injection.
   * **Per-Layer Embeddings (`PLE` at layer 1):** `16` n-gram hash heads (`Q5_0`), grouped key/query RMSNorm, signed-sqrt sigmoid gating, and dilated causal Conv1D (`kernel = 4`, `dilation = 3`).
