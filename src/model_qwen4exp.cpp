@@ -431,10 +431,22 @@ void Qwen4ExpModel::run_hc_mix(M4ThreadPool& pool,
     }
 
     hc_lo_.resize(static_cast<size_t>(n_tokens) * hc_lr);
+    auto needs_q8 = [](const TensorInfo* w) {
+        return w && w->type != TensorType::BF16 && w->type != TensorType::F32;
+    };
+    const bool q8_hc_in = needs_q8(w_down_inject) || needs_q8(w_down) || needs_q8(w_inject);
+    if (q8_hc_in) {
+        x_q8_buf_.resize(static_cast<size_t>(n_tokens) * (hc_dim / QK_K));
+        for (int32_t t = 0; t < n_tokens; ++t) {
+            quantize_row_q8_K(hc_normed_.data() + t * hc_dim, x_q8_buf_.data() + t * (hc_dim / QK_K), hc_dim);
+        }
+    }
+    const BlockQ8_K* hc_in_q8 = q8_hc_in ? x_q8_buf_.data() : nullptr;
+
     if (w_down_inject) {
         const int n_out = static_cast<int>(w_down_inject->dims[1]); // 260
         hc_lo_inject_.resize(static_cast<size_t>(n_tokens) * n_out);
-        matmul_quant(pool, *w_down_inject, hc_normed_.data(), nullptr, hc_lo_inject_.data(), n_tokens, scratch_gemm_);
+        matmul_quant(pool, *w_down_inject, hc_normed_.data(), hc_in_q8, hc_lo_inject_.data(), n_tokens, scratch_gemm_);
         hc_exp_tmp_.resize(static_cast<size_t>(n_tokens) * hc_lr);
         for (int32_t t = 0; t < n_tokens; ++t) {
             const float* src = hc_lo_inject_.data() + t * n_out;
@@ -446,18 +458,25 @@ void Qwen4ExpModel::run_hc_mix(M4ThreadPool& pool,
         }
         vec_silu_f32(hc_lo_.data(), hc_lo_.data(), hc_exp_tmp_.data(), n_tokens * hc_lr);
     } else {
-        matmul_quant(pool, *w_down, hc_normed_.data(), nullptr, hc_lo_.data(), n_tokens, scratch_gemm_);
+        matmul_quant(pool, *w_down, hc_normed_.data(), hc_in_q8, hc_lo_.data(), n_tokens, scratch_gemm_);
         hc_exp_tmp_.resize(static_cast<size_t>(n_tokens) * hc_lr);
         for (int32_t i = 0; i < n_tokens * hc_lr; ++i) hc_lo_[i] *= inv_hc;
         vec_silu_f32(hc_lo_.data(), hc_lo_.data(), hc_exp_tmp_.data(), n_tokens * hc_lr);
         if (out_inject && w_inject) {
-            matmul_quant(pool, *w_inject, hc_normed_.data(), nullptr, out_inject, n_tokens, scratch_gemm_);
+            matmul_quant(pool, *w_inject, hc_normed_.data(), hc_in_q8, out_inject, n_tokens, scratch_gemm_);
             for (int32_t i = 0; i < n_tokens * hc; ++i) out_inject[i] *= inv_hc;
         }
     }
 
+    const bool q8_hc_up = needs_q8(w_up);
+    if (q8_hc_up) {
+        x_q8_buf_.resize(static_cast<size_t>(n_tokens) * (hc_lr / QK_K));
+        for (int32_t t = 0; t < n_tokens; ++t) {
+            quantize_row_q8_K(hc_lo_.data() + t * hc_lr, x_q8_buf_.data() + t * (hc_lr / QK_K), hc_lr);
+        }
+    }
     hc_gate_.resize(static_cast<size_t>(n_tokens) * hc_dim);
-    matmul_quant(pool, *w_up, hc_lo_.data(), nullptr, hc_gate_.data(), n_tokens, scratch_gemm_);
+    matmul_quant(pool, *w_up, hc_lo_.data(), q8_hc_up ? x_q8_buf_.data() : nullptr, hc_gate_.data(), n_tokens, scratch_gemm_);
 
     hc_exp_tmp_.resize(static_cast<size_t>(n_tokens) * hc_dim);
     if (n_tokens == 1) {
@@ -603,11 +622,13 @@ void Qwen4ExpModel::run_ple_module(M4ThreadPool& pool,
         grouped_rms_norm(gt, w_nc, ci, n_embd, hc, p.rms_eps);
     }
 
-    // Dilated causal conv1d: kernel=4, dilation=3 -> hist=9 slots of hc_dim=8192; weights BF16 (4, 8192)
+    // Dilated causal conv1d: kernel=4, dilation=3 -> hist=9 slots of hc_dim=8192; weights BF16, F16, or F32 (4, 8192)
     const int kern = static_cast<int>(p.ple_conv_kernel); // 4
     const int dil  = static_cast<int>(p.ple_ngram_size);  // 3
     const int hist = (kern - 1) * dil;                    // 9
-    const uint16_t* cw = static_cast<const uint16_t*>(lw.ple_conv1d->data);
+    const TensorType ple_conv_type = lw.ple_conv1d->type;
+    const uint16_t* cw16 = static_cast<const uint16_t*>(lw.ple_conv1d->data);
+    const float* cw32    = static_cast<const float*>(lw.ple_conv1d->data);
     float* pstate = state.ple_conv_state.data();
     hc_exp_tmp_.resize(hc_dim);
 
@@ -618,13 +639,27 @@ void Qwen4ExpModel::run_ple_module(M4ThreadPool& pool,
         const float* h2 = pstate + 6 * hc_dim; // t - 3
         float* co = ple_conv_out_.data() + t * hc_dim;
 
-        for (int c = 0; c < hc_dim; ++c) {
-            const uint16_t* wc = cw + c * kern;
-            const float sum = bf16_to_fp32(wc[0]) * h0[c] +
-                              bf16_to_fp32(wc[1]) * h1[c] +
-                              bf16_to_fp32(wc[2]) * h2[c] +
-                              bf16_to_fp32(wc[3]) * xn[c];
-            co[c] = sum;
+        if (ple_conv_type == TensorType::F16) {
+            for (int c = 0; c < hc_dim; ++c) {
+                const uint16_t* wc = cw16 + c * kern;
+                co[c] = fp16_to_fp32(wc[0]) * h0[c] +
+                        fp16_to_fp32(wc[1]) * h1[c] +
+                        fp16_to_fp32(wc[2]) * h2[c] +
+                        fp16_to_fp32(wc[3]) * xn[c];
+            }
+        } else if (ple_conv_type == TensorType::F32) {
+            for (int c = 0; c < hc_dim; ++c) {
+                const float* wc = cw32 + c * kern;
+                co[c] = wc[0] * h0[c] + wc[1] * h1[c] + wc[2] * h2[c] + wc[3] * xn[c];
+            }
+        } else {
+            for (int c = 0; c < hc_dim; ++c) {
+                const uint16_t* wc = cw16 + c * kern;
+                co[c] = bf16_to_fp32(wc[0]) * h0[c] +
+                        bf16_to_fp32(wc[1]) * h1[c] +
+                        bf16_to_fp32(wc[2]) * h2[c] +
+                        bf16_to_fp32(wc[3]) * xn[c];
+            }
         }
         vec_silu_f32(co, co, hc_exp_tmp_.data(), hc_dim);
 
@@ -1348,7 +1383,7 @@ void Qwen4ExpModel::run_moe_layer(M4ThreadPool& pool,
     }
 
     router_logits_.resize(static_cast<size_t>(n_tokens) * n_exp);
-    matmul_quant(pool, *lw.ffn_gate_inp, x_in, nullptr, router_logits_.data(), n_tokens, scratch_gemm_);
+    matmul_quant(pool, *lw.ffn_gate_inp, x_in, x_q8_buf_.data(), router_logits_.data(), n_tokens, scratch_gemm_);
 
     const size_t gate_exp_stride = lw.ffn_gate_exps->nbytes / n_exp;
     const size_t up_exp_stride   = lw.ffn_up_exps->nbytes   / n_exp;

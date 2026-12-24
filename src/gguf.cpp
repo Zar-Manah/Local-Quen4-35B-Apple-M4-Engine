@@ -244,6 +244,8 @@ bool GGUFFile::load(const std::string& path, bool warm_hot, bool pin_hot) {
             params_.default_min_p = cur.read_f_any(vtype);
         } else if (key == "qwen4exp.block_count") {
             params_.n_layer = static_cast<uint32_t>(cur.read_u_any(vtype));
+        } else if (key == "qwen4exp.nextn_predict_layers") {
+            params_.n_nextn = static_cast<uint32_t>(cur.read_u_any(vtype));
         } else if (key == "qwen4exp.context_length") {
             params_.n_ctx_train = static_cast<uint32_t>(cur.read_u_any(vtype));
         } else if (key == "qwen4exp.embedding_length") {
@@ -380,6 +382,10 @@ bool GGUFFile::load(const std::string& path, bool warm_hot, bool pin_hot) {
         }
     }
 
+    if (params_.n_nextn > 0 && params_.n_layer > params_.n_nextn) {
+        params_.n_layer -= params_.n_nextn;
+    }
+
     tensors_.reserve(static_cast<size_t>(n_tensors));
     index_.reserve(static_cast<size_t>(n_tensors));
 
@@ -396,8 +402,19 @@ bool GGUFFile::load(const std::string& path, bool warm_hot, bool pin_hot) {
         ti.type = static_cast<TensorType>(cur.read<uint32_t>());
         ti.offset = cur.read<uint64_t>();
         ti.nbytes = gguf_tensor_nbytes(ti.type, ti.dims[0], ti.dims[1], ti.dims[2], ti.dims[3]);
+        bool is_extra_layer = false;
+        if (ti.name.rfind("blk.", 0) == 0) {
+            const size_t dot = ti.name.find('.', 4);
+            if (dot != std::string::npos) {
+                char* endp = nullptr;
+                const unsigned long blk_idx = std::strtoul(ti.name.c_str() + 4, &endp, 10);
+                if (endp == ti.name.c_str() + dot && blk_idx >= params_.n_layer) {
+                    is_extra_layer = true;
+                }
+            }
+        }
         ti.is_expert = (ti.name.find("_exps.") != std::string::npos);
-        ti.is_cold   = ti.is_expert ||
+        ti.is_cold   = ti.is_expert || is_extra_layer ||
                        (ti.name.find("per_layer_token_embd.") != std::string::npos) ||
                        (ti.name.find("nextn.") != std::string::npos);
 

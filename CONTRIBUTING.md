@@ -25,7 +25,7 @@ make clean && make MCPU=native -j8
 If you modify performance-critical paths and have a compatible `qwen4exp` GGUF locally, also run:
 
 ```bash
-./Local-Quen4-35B-Apple-M4-Engine -m ./models/Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf --bench 512 64
+./Local-Quen4-35B-Apple-M4-Engine -m ./models/Qwen4-35B-A3B-Q4_K_M.gguf --bench 512 64
 ```
 
 ## Pull Requests

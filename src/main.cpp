@@ -55,7 +55,7 @@ void print_usage() {
     std::fprintf(stderr,
         "Local-Quen4-35B-Apple-M4-Engine: Standalone C++20 Apple Silicon Engine for Qwen4-35B-A3B\n"
         "Usage: Local-Quen4-35B-Apple-M4-Engine [options]\n"
-        "  -m, --model PATH         GGUF model path (default: ./, ./models/, or ~/Models/Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf)\n"
+        "  -m, --model PATH         GGUF model path (default: ./, ./models/, or ~/Models/Qwen4-35B-A3B-Q4_K_M.gguf)\n"
         "  --verify-quant           Run self-test on Q3_K, Q4_K, Q5_0, Q6_K, BF16, F16 GQA & AMX kernels\n"
         "  --bench [N_PP N_TG]      Run deterministic prefill+decode benchmark (default: 512 64)\n"
         "  --bench-long CTX         Benchmark prefill+decode at large context (e.g., 4096)\n"
@@ -102,7 +102,7 @@ void print_usage() {
 }
 
 std::string default_model_path() {
-    const std::string fname = "Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf";
+    const std::string fname = "Qwen4-35B-A3B-Q4_K_M.gguf";
     if (std::filesystem::exists(fname)) return fname;
     if (std::filesystem::exists("models/" + fname)) return "models/" + fname;
     const char* home = std::getenv("HOME");

@@ -1,7 +1,7 @@
 # Local-Quen4-35B-Apple-M4-Engine
 
 [![CI](https://github.com/Zar-Manah/Local-Quen4-35B-Apple-M4-Engine/actions/workflows/ci.yml/badge.svg)](https://github.com/Zar-Manah/Local-Quen4-35B-Apple-M4-Engine/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/badge/Release-v1.1.0-brightgreen.svg)](https://github.com/Zar-Manah/Local-Quen4-35B-Apple-M4-Engine/releases/tag/v1.1.0)
+[![Release](https://img.shields.io/badge/Release-v1.1.1-brightgreen.svg)](https://github.com/Zar-Manah/Local-Quen4-35B-Apple-M4-Engine/releases/tag/v1.1.1)
 [![Downloads](https://img.shields.io/github/downloads/Zar-Manah/Local-Quen4-35B-Apple-M4-Engine/total?color=informational)](https://github.com/Zar-Manah/Local-Quen4-35B-Apple-M4-Engine/releases)
 [![Stars](https://img.shields.io/github/stars/Zar-Manah/Local-Quen4-35B-Apple-M4-Engine?style=flat)](https://github.com/Zar-Manah/Local-Quen4-35B-Apple-M4-Engine/stargazers)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -19,7 +19,12 @@ A `36.01 GB` `Q4_K_M` `Qwen4-35B-A3B` GGUF (`2.25 GiB` hot backbone + `13.11 GiB
 
 ---
 
-## What's New in v1.1.0
+## What's New in v1.1.1
+
+* **Official `Qwen4-35B-A3B` Single-File `Q4_K_M` Compatibility:** Added `qwen4exp.nextn_predict_layers` exclusion (skipping unused trailing MTP `blk.40.*` tensors from compute and hot RAM pinning), on-demand Q8_K activation quantization for `Q4_K`/`Q6_K` Hyper-Connection projections, and `F16`/`F32` support for `blk.1.ple_conv1d.weight` — matching the official-weights single-file [`lmstudio-community/Qwen4-35B-A3B-GGUF`](https://huggingface.co/lmstudio-community/Qwen4-35B-A3B-GGUF) (`Qwen4-35B-A3B-Q4_K_M.gguf`).
+* **Upstream-First Defaults:** `default_model_path()`, CLI help, docs, and templates now point exclusively to [`Qwen/Qwen4-35B-A3B`](https://huggingface.co/Qwen/Qwen4-35B-A3B) (`Qwen4-35B-A3B-Q4_K_M.gguf`).
+
+### Previously in v1.1.0
 
 * **Distraction-Free Terminal Chat (`--chat`):** Automatically clears the terminal and scrollback (`\x1b[2J\x1b[3J\x1b[H`) and suppresses startup banners in interactive TTYs — opening straight on `You > `.
 * **Zero-Clutter Role Labels:** Replaces raw `<think>` / `</think>` tags on screen with clean `Thinking > ` and `Answer > ` prefixes (skipping `Thinking > ` automatically with `--no-think` or `/effort off`), with blank-line separation before `[prefill=... | decode=...]`.
@@ -31,7 +36,7 @@ A `36.01 GB` `Q4_K_M` `Qwen4-35B-A3B` GGUF (`2.25 GiB` hot backbone + `13.11 GiB
 
 ## Real-Device Profile & Benchmarks
 
-Measured directly on **16 GB Apple Silicon M4** (4 P-cores + 6 E-cores, `Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf`, `36.01 GB`):
+Measured directly on **16 GB Apple Silicon M4** (4 P-cores + 6 E-cores, `qwen4exp` `Q4_K_M`, `36.01 GB`, `40` layers; `v1.1.1` also passes full header compatibility audit for `lmstudio-community/Qwen4-35B-A3B-GGUF` `Qwen4-35B-A3B-Q4_K_M.gguf`):
 
 | Workload / Resource | Generic GPU / Metal Runners on 16 GB | `Local-Quen4-35B-Apple-M4-Engine` |
 |---|---|---|
@@ -102,10 +107,10 @@ Set `NO_COLOR=1` (or pipe stdout) to disable ANSI escape codes and automatically
 
 ### Option 1 — Download Prebuilt Binary (`Apple M4 & M5`)
 
-Download [`Local-Quen4-35B-Apple-M4-Engine-v1.1.0-macos-arm64.tar.gz`](https://github.com/Zar-Manah/Local-Quen4-35B-Apple-M4-Engine/releases/tag/v1.1.0) (`~224 KiB` archive with the standalone `~540 KiB` binary, `README.md`, `LICENSE`, and `CHANGELOG.md`), extract it, and verify:
+Download [`Local-Quen4-35B-Apple-M4-Engine-v1.1.1-macos-arm64.tar.gz`](https://github.com/Zar-Manah/Local-Quen4-35B-Apple-M4-Engine/releases/tag/v1.1.1) (`~224 KiB` archive with the standalone `~540 KiB` binary, `README.md`, `LICENSE`, and `CHANGELOG.md`), extract it, and verify:
 
 ```bash
-tar -xzf Local-Quen4-35B-Apple-M4-Engine-v1.1.0-macos-arm64.tar.gz
+tar -xzf Local-Quen4-35B-Apple-M4-Engine-v1.1.1-macos-arm64.tar.gz
 ./Local-Quen4-35B-Apple-M4-Engine --verify-quant
 ```
 
@@ -133,28 +138,28 @@ Expected self-test output:
 Local-Quen4-35B-Apple-M4-Engine self-test (Q3_K, Q4_K, Q5_0, Q6_K, BF16, Q8_K, F16-GQA: PASS | JsonParser, ToolArgs, MinP/Penalties: PASS): PASS
 ```
 
-### Download & Run a Compatible `qwen4exp` GGUF Model
+### Download & Run Official `Qwen4-35B-A3B` (`qwen4exp` Single-File GGUF)
 
-Download `Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf` ([`OpenUncensored/Qwen4-35B-A3B-Uncensored-GGUF`](https://huggingface.co/OpenUncensored/Qwen4-35B-A3B-Uncensored-GGUF)) or standard quantizations of upstream [`Qwen/Qwen4-35B-A3B`](https://huggingface.co/Qwen/Qwen4-35B-A3B) ([`unsloth/Qwen4-35B-A3B-GGUF`](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF)):
+Download the standard single-file `Q4_K_M` quantization of official [`Qwen/Qwen4-35B-A3B`](https://huggingface.co/Qwen/Qwen4-35B-A3B) from [`lmstudio-community/Qwen4-35B-A3B-GGUF`](https://huggingface.co/lmstudio-community/Qwen4-35B-A3B-GGUF) (`36.08 GB`, `Q4_K`/`Q6_K`/`Q5_0`/`BF16`/`F16`/`F32` tensors — 100% matched to our SIMD kernels):
 
 ```bash
 # Download into ./models/ with Hugging Face CLI
-hf download OpenUncensored/Qwen4-35B-A3B-Uncensored-GGUF Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf --local-dir ./models
+hf download lmstudio-community/Qwen4-35B-A3B-GGUF Qwen4-35B-A3B-Q4_K_M.gguf --local-dir ./models
 
 # Clean interactive agentic terminal chat (tools: write_file / read_file / bash + prefix cache)
-./Local-Quen4-35B-Apple-M4-Engine -m ./models/Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf --chat
+./Local-Quen4-35B-Apple-M4-Engine -m ./models/Qwen4-35B-A3B-Q4_K_M.gguf --chat
 
 # Chat-only mode (no local file/shell tools, minimal 22-token system prompt)
-./Local-Quen4-35B-Apple-M4-Engine -m ./models/Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf --chat --no-tools
+./Local-Quen4-35B-Apple-M4-Engine -m ./models/Qwen4-35B-A3B-Q4_K_M.gguf --chat --no-tools
 
 # OpenAI-compatible HTTP/SSE server on 127.0.0.1:8080
-./Local-Quen4-35B-Apple-M4-Engine -m ./models/Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf --server --port 8080
+./Local-Quen4-35B-Apple-M4-Engine -m ./models/Qwen4-35B-A3B-Q4_K_M.gguf --server --port 8080
 
 # Deterministic prefill & decode micro-benchmark
-./Local-Quen4-35B-Apple-M4-Engine -m ./models/Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf --bench 512 64
+./Local-Quen4-35B-Apple-M4-Engine -m ./models/Qwen4-35B-A3B-Q4_K_M.gguf --bench 512 64
 ```
 
-*(If `-m` is omitted, the engine auto-discovers `Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf` in `./`, `./models/`, and `$HOME/Models/`.)*
+*(If `-m` is omitted, the engine auto-discovers `Qwen4-35B-A3B-Q4_K_M.gguf` in `./`, `./models/`, and `$HOME/Models/`. Note: split multi-shard GGUFs and files using `Q8_0`/`Q4_0` tensor blocks such as `unsloth`'s sharded `UD-*` packs or `bartowski`'s `Q4_K_M` are not currently loaded directly — use a single-file `Q4_K`/`Q6_K`/`Q3_K` `qwen4exp` GGUF like `lmstudio-community/Qwen4-35B-A3B-GGUF`.)*
 
 ---
 
@@ -247,7 +252,7 @@ Yes. Start `--server --port 8080` to expose `/v1/chat/completions` and `/v1/comp
 
 * Contributions, benchmarks on M1–M5 hardware, and bug reports are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
 * **GGUF & Block Quantization Specification:** Built cleanly from scratch (`ggml`-free) implementing the open [GGUF](https://github.com/ggerganov/ggml) specification and `Q3_K` / `Q4_K` / `Q5_0` / `Q6_K` / `Q8_K` block formats designed by Georgi Gerganov and contributors.
-* **Model Weights:** [`Qwen/Qwen4-35B-A3B`](https://huggingface.co/Qwen/Qwen4-35B-A3B) (`qwen4exp`), community GGUF [`OpenUncensored/Qwen4-35B-A3B-Uncensored-GGUF`](https://huggingface.co/OpenUncensored/Qwen4-35B-A3B-Uncensored-GGUF), and standard GGUFs [`unsloth/Qwen4-35B-A3B-GGUF`](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF).
+* **Model Weights:** Official [`Qwen/Qwen4-35B-A3B`](https://huggingface.co/Qwen/Qwen4-35B-A3B) (`qwen4exp`) and single-file standard GGUF [`lmstudio-community/Qwen4-35B-A3B-GGUF`](https://huggingface.co/lmstudio-community/Qwen4-35B-A3B-GGUF).
 
 ---
 

@@ -9,9 +9,9 @@ assignees: ""
 ## Environment
 - **Chip & RAM:** (e.g., Apple M4 16 GB, Apple M5 16 GB, Apple M3 16 GB)
 - **macOS version:**
-- **Engine version / commit:** (e.g., `v1.1.0`)
+- **Engine version / commit:** (e.g., `v1.1.1`)
 - **Build method:** (prebuilt release binary / `make -j8` / `make MCPU=native -j8`)
-- **Model GGUF filename & quant:** (e.g., `Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf`)
+- **Model GGUF filename & quant:** (e.g., `Qwen4-35B-A3B-Q4_K_M.gguf`)
 
 ## Command used
 ```bash

@@ -3,6 +3,17 @@
 All notable changes to `Local-Quen4-35B-Apple-M4-Engine` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.1.1] - 2026-12-24
+
+### Added
+- **Official `Qwen4-35B-A3B` Single-File `Q4_K_M` GGUF Compatibility (`lmstudio-community/Qwen4-35B-A3B-GGUF`):**
+  - Parses `qwen4exp.nextn_predict_layers` and excludes unused trailing MTP `blk.N.*` layers from `n_layer` and hot RAM pinning/warming.
+  - Quantizes Hyper-Connection activations on demand when `hc_*` / `output_hc_*` weights are stored as `Q4_K` / `Q6_K` (zero overhead when stored as `BF16` / `F32`).
+  - Supports `F16` and `F32` (in addition to `BF16`) for `blk.1.ple_conv1d.weight`.
+
+### Changed
+- **Upstream-First Defaults & Documentation:** Switched `default_model_path()`, CLI help, `README.md`, `CONTRIBUTING.md`, and issue templates to point exclusively to official [`Qwen/Qwen4-35B-A3B`](https://huggingface.co/Qwen/Qwen4-35B-A3B) and standard single-file `Qwen4-35B-A3B-Q4_K_M.gguf` ([`lmstudio-community/Qwen4-35B-A3B-GGUF`](https://huggingface.co/lmstudio-community/Qwen4-35B-A3B-GGUF)). Also documents why single-file `Q4_K_M` is used over split/mixed `Q8_0` shards.
+
 ## [1.1.0] - 2026-12-24
 
 ### Added

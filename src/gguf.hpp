@@ -88,6 +88,7 @@ struct ModelParams {
     float rms_eps = 1e-6f;
 
     // Vocab & context
+    uint32_t n_nextn = 0;
     uint32_t n_vocab = 248320;
     uint32_t n_ctx_train = 1048576;
     int32_t eos_token_id = 248046;
