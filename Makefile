@@ -1,5 +1,6 @@
 CXX := clang++
-CXXFLAGS := -std=c++20 -O3 -DNDEBUG -mcpu=apple-m4 -flto -fno-math-errno -ffp-contract=fast -DACCELERATE_NEW_LAPACK -Wall -Wextra -Isrc
+MCPU ?= apple-m4
+CXXFLAGS := -std=c++20 -O3 -DNDEBUG -mcpu=$(MCPU) -flto -fno-math-errno -ffp-contract=fast -DACCELERATE_NEW_LAPACK -Wall -Wextra -Isrc
 LDFLAGS := -framework Accelerate -flto -lpthread
 
 TARGET := Local-Quen4-35B-Apple-M4-Engine

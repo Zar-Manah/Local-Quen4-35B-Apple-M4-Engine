@@ -18,6 +18,7 @@
 #include <sstream>
 #include <string>
 #include <sys/wait.h>
+#include <unistd.h>
 #include <vector>
 
 using namespace qwen4m4;
@@ -26,11 +27,26 @@ namespace {
 
 std::atomic<bool> g_interrupted{false};
 std::atomic<bool> g_generating{false};
+std::atomic<bool> g_use_ansi_out{false};
+
+bool should_use_ansi(int fd) {
+    if (::isatty(fd) == 0) return false;
+    const char* no_color = std::getenv("NO_COLOR");
+    if (no_color && *no_color != '\0') return false;
+    const char* term = std::getenv("TERM");
+    if (term && std::string(term) == "dumb") return false;
+    return true;
+}
 
 void sigint_handler(int) {
     if (g_generating.load(std::memory_order_relaxed)) {
         g_interrupted.store(true, std::memory_order_relaxed);
     } else {
+        if (g_use_ansi_out.load(std::memory_order_relaxed)) {
+            static constexpr char kReset[] = "\x1b[0m\n";
+            const ssize_t rc = ::write(STDOUT_FILENO, kReset, sizeof(kReset) - 1);
+            (void)rc;
+        }
         std::_Exit(0);
     }
 }
@@ -73,7 +89,16 @@ void print_usage() {
         "  --no-warm                Skip startup hot-backbone fault-in\n"
         "  --no-mlock               Do not mlock hot backbone (~2.25 GiB) in RAM\n"
         "  --mlock, --pin-hot       Keep hot backbone pinned in RAM (default on M4 16GB)\n"
-        "  --no-prefetch            Disable async NVMe expert/PLE prefetcher\n");
+        "  --no-prefetch            Disable async NVMe expert/PLE prefetcher\n"
+        "\nInteractive --chat commands:\n"
+        "  /help                    Show interactive chat commands\n"
+        "  /reset, /clear           Clear conversation & KV/DeltaNet/PLE prefix cache\n"
+        "  /think, /nothink         Enable (high) or disable (off) reasoning\n"
+        "  /effort LEVEL            Set reasoning effort (off | low | high | xhigh)\n"
+        "  /tools on, /tools off    Toggle local write_file/read_file/bash tools\n"
+        "  /exit, /quit             Exit chat (or type exit / quit)\n"
+        "\nEnvironment:\n"
+        "  NO_COLOR                 Disable ANSI colors in interactive --chat mode\n");
 }
 
 std::string default_model_path() {
@@ -283,13 +308,18 @@ int main(int argc, char** argv) {
     if (!model.init(gguf, enable_prefetch)) return 1;
     auto t_load1 = std::chrono::steady_clock::now();
     const double load_s = std::chrono::duration<double>(t_load1 - t_load0).count();
+    const bool use_ansi_out = should_use_ansi(STDOUT_FILENO);
+    const bool use_ansi_err = should_use_ansi(STDERR_FILENO);
+    const bool clean_chat_ui = do_chat && prompt.empty() && use_ansi_out;
 
-    std::fprintf(stderr,
-        "Local-Quen4-35B-Apple-M4-Engine loaded in %.2fs | threads=%d | hot=%.2f GiB | cold(NVMe MADV_RANDOM)=%.2f GiB | ctx=%d\n",
-        load_s, pool.num_threads(),
-        static_cast<double>(gguf.hot_bytes()) / (1024.0 * 1024.0 * 1024.0),
-        static_cast<double>(gguf.cold_bytes()) / (1024.0 * 1024.0 * 1024.0),
-        max_ctx);
+    if (!clean_chat_ui) {
+        std::fprintf(stderr,
+            "Local-Quen4-35B-Apple-M4-Engine loaded in %.2fs | threads=%d | hot=%.2f GiB | cold(NVMe MADV_RANDOM)=%.2f GiB | ctx=%d\n",
+            load_s, pool.num_threads(),
+            static_cast<double>(gguf.hot_bytes()) / (1024.0 * 1024.0 * 1024.0),
+            static_cast<double>(gguf.cold_bytes()) / (1024.0 * 1024.0 * 1024.0),
+            max_ctx);
+    }
 
     if (do_server) {
         Qwen4Server server(model, tok, pool, max_ctx, max_checkpoints, inline_think, verbose);
@@ -382,6 +412,14 @@ int main(int argc, char** argv) {
 
     if (do_chat) {
         std::signal(SIGINT, sigint_handler);
+        g_use_ansi_out.store(use_ansi_out, std::memory_order_relaxed);
+        const char* c_you    = use_ansi_out ? "\x1b[1mYou > \x1b[0m"                          : "You > ";
+        const char* c_think  = use_ansi_out ? "\x1b[1;90mThinking > \x1b[0;90m"               : "Thinking > ";
+        const char* c_answer = use_ansi_out ? "\x1b[1;38;5;110mAnswer > \x1b[0;38;5;110m"     : "Answer > ";
+        const char* c_meta_o = use_ansi_out ? "\x1b[38;5;131m" : "";
+        const char* c_reset  = use_ansi_out ? "\x1b[0m"        : "";
+        const char* c_meta_e = use_ansi_err ? "\x1b[38;5;131m" : "";
+        const char* c_rst_e  = use_ansi_err ? "\x1b[0m"        : "";
         const std::vector<std::string> empty_tools;
         std::vector<std::string> tools_raw = enable_tools ? builtin_chat_tools() : empty_tools;
 
@@ -442,8 +480,8 @@ int main(int argc, char** argv) {
             constexpr int kMaxToolRounds = 32;
             for (int tool_round = 0; tool_round < kMaxToolRounds; ++tool_round) {
                 if (static_cast<int32_t>(live_tokens.size()) >= max_ctx) {
-                    std::fprintf(stderr, "\n[Local-Quen4-35B-Apple-M4-Engine: context full (%zu >= %d); use /reset or higher -c]\n",
-                                 live_tokens.size(), max_ctx);
+                    std::fprintf(stderr, "\n%s[Local-Quen4-35B-Apple-M4-Engine: context full (%zu >= %d); use /reset or higher -c]%s\n",
+                                 c_meta_e, live_tokens.size(), max_ctx, c_rst_e);
                     if (tool_round == 0) {
                         history.resize(prev_hist_len);
                         live_tokens = prev_live_tokens;
@@ -458,7 +496,7 @@ int main(int argc, char** argv) {
                 int32_t matched = state.match_prefix_and_restore(live_tokens);
                 int32_t n_eval  = static_cast<int32_t>(live_tokens.size()) - matched;
                 if (n_eval >= 256) {
-                    std::fprintf(stderr, "\n[Local-Quen4-35B-Apple-M4-Engine: prefilling %d tokens (cached=%d)...]\n", n_eval, matched);
+                    std::fprintf(stderr, "\n%s[prefilling %d tokens (cached=%d)...]%s\n", c_meta_e, n_eval, matched, c_rst_e);
                     std::fflush(stderr);
                 }
 
@@ -486,10 +524,12 @@ int main(int argc, char** argv) {
                 const int32_t avail_ctx = std::max<int32_t>(1, state.max_ctx - state.n_past);
                 const int32_t limit = (sp.max_tokens > 0) ? std::min(sp.max_tokens, avail_ctx) : avail_ctx;
 
-                if (enable_thinking && effort != "off") {
-                    std::printf("\n<think>\n");
+                bool skip_leading_nl = true;
+                bool last_char_nl = false;
+                if (!closed_think) {
+                    std::printf("\n%s", c_think);
                 } else {
-                    std::printf("\n");
+                    std::printf("\n%s", c_answer);
                 }
                 std::fflush(stdout);
 
@@ -498,7 +538,8 @@ int main(int argc, char** argv) {
                     int32_t next_id = sample_token(logits, sp, rng, recent.data(), recent.size());
                     if (tok.is_eos(next_id)) {
                         if (gen_tokens == 0) {
-                            std::fprintf(stderr, "\n[Local-Quen4-35B-Apple-M4-Engine: immediate EOS at token 0, id=%d]\n", next_id);
+                            std::fprintf(stderr, "\n%s[Local-Quen4-35B-Apple-M4-Engine: immediate EOS at token 0, id=%d]%s\n",
+                                         c_meta_e, next_id, c_rst_e);
                         }
                         break;
                     }
@@ -506,14 +547,40 @@ int main(int argc, char** argv) {
                     recent.push_back(next_id);
                     std::string piece = tok.decode_token(next_id);
                     raw_gen += piece;
+                    bool is_think_end_tok = false;
                     if (!closed_think) {
                         const size_t scan_from = raw_gen.size() > 16 ? raw_gen.size() - 16 : 0;
-                        if (next_id == tok.think_end_id() || raw_gen.find("</think>", scan_from) != std::string::npos) {
+                        if (next_id == tok.think_end_id() || piece == "</think>") {
                             closed_think = true;
+                            is_think_end_tok = true;
+                            std::printf("%s%s", last_char_nl ? "\n" : "\n\n", c_answer);
+                            std::fflush(stdout);
+                            skip_leading_nl = true;
+                            last_char_nl = false;
+                        } else if (raw_gen.find("</think>", scan_from) != std::string::npos) {
+                            closed_think = true;
+                            std::printf("%s%s", last_char_nl ? "\n" : "\n\n", c_answer);
+                            std::fflush(stdout);
+                            skip_leading_nl = true;
+                            last_char_nl = false;
                         }
                     }
-                    std::printf("%s", piece.c_str());
-                    std::fflush(stdout);
+                    if (!is_think_end_tok) {
+                        if (skip_leading_nl) {
+                            size_t start = 0;
+                            while (start < piece.size() && (piece[start] == '\n' || piece[start] == '\r')) ++start;
+                            if (start < piece.size()) {
+                                skip_leading_nl = false;
+                                std::fwrite(piece.data() + start, 1, piece.size() - start, stdout);
+                                std::fflush(stdout);
+                                last_char_nl = (piece.back() == '\n');
+                            }
+                        } else if (!piece.empty()) {
+                            std::fwrite(piece.data(), 1, piece.size(), stdout);
+                            std::fflush(stdout);
+                            last_char_nl = (piece.back() == '\n');
+                        }
+                    }
                     if (step + 1 < limit && !g_interrupted.load(std::memory_order_relaxed)) {
                         model.forward(pool, state, &next_id, 1, logits);
                         last_printed_id = -1;
@@ -524,7 +591,7 @@ int main(int argc, char** argv) {
                         last_printed_id = next_id;
                     }
                 }
-                std::printf("\n");
+                std::printf("%s%s", last_char_nl ? "" : "\n", c_reset);
                 std::fflush(stdout);
                 g_generating.store(false, std::memory_order_relaxed);
                 const bool was_interrupted = g_interrupted.exchange(false, std::memory_order_relaxed);
@@ -537,22 +604,25 @@ int main(int argc, char** argv) {
                 auto t2 = std::chrono::steady_clock::now();
                 double dt_pre = std::chrono::duration<double>(t1 - t0).count();
                 double dt_dec = std::chrono::duration<double>(t2 - t1).count();
-                std::fprintf(stderr, "[prefill=%d (cached=%d) %.2f t/s | decode=%d %.2f t/s%s]\n",
-                             n_eval, matched, dt_pre > 0 ? n_eval / dt_pre : 0.0,
+                std::fprintf(stderr, "\n%s[prefill=%d (cached=%d) %.2f t/s | decode=%d %.2f t/s%s]%s\n",
+                             c_meta_e, n_eval, matched, dt_pre > 0 ? n_eval / dt_pre : 0.0,
                              gen_tokens, dt_dec > 0 ? gen_tokens / dt_dec : 0.0,
-                             was_interrupted ? " | INTERRUPTED" : "");
+                             was_interrupted ? " | INTERRUPTED" : "", c_rst_e);
+                std::fflush(stderr);
 
                 ParsedOutput po = parse_qwen4_output(raw_gen, enable_thinking && effort != "off");
                 history.push_back({"assistant", po.content, po.reasoning_content, "", po.tool_calls});
                 if (was_interrupted) break;
 
                 if (sp.max_tokens > 0 && gen_tokens == sp.max_tokens) {
-                    std::fprintf(stderr, "[Local-Quen4-35B-Apple-M4-Engine: warning — max token limit reached (%d)]\n", sp.max_tokens);
+                    std::fprintf(stderr, "%s[Local-Quen4-35B-Apple-M4-Engine: warning — max token limit reached (%d)]%s\n",
+                                 c_meta_e, sp.max_tokens, c_rst_e);
                 }
                 if (enable_tools && po.tool_calls.empty() &&
                     raw_gen.find("<tool_call>") != std::string::npos &&
                     raw_gen.find("</tool_call>") == std::string::npos) {
-                    std::fprintf(stderr, "[Local-Quen4-35B-Apple-M4-Engine: warning — truncated <tool_call> missing closing </tool_call>]\n");
+                    std::fprintf(stderr, "%s[Local-Quen4-35B-Apple-M4-Engine: warning — truncated <tool_call> missing closing </tool_call>]%s\n",
+                                 c_meta_e, c_rst_e);
                 }
                 if (!enable_tools || po.tool_calls.empty()) break;
 
@@ -566,8 +636,8 @@ int main(int argc, char** argv) {
                 append_str(live_tokens, pre_tool, true);
                 for (const auto& tc : po.tool_calls) {
                     std::string out = run_local_tool(tc);
-                    std::fprintf(stderr, "[tool %s] -> %s\n", tc.name.c_str(),
-                                 out.substr(0, std::min<size_t>(out.size(), 180)).c_str());
+                    std::fprintf(stderr, "%s[tool %s] -> %s%s\n", c_meta_e, tc.name.c_str(),
+                                 out.substr(0, std::min<size_t>(out.size(), 180)).c_str(), c_rst_e);
                     history.push_back({"tool", out, "", tc.id, {}});
                     append_str(live_tokens, "<|im_start|>tool\n", true);
                     // Prevent literal <|im_end|>/<tool_call> in read_file/bash output from breaking ChatML.
@@ -580,7 +650,8 @@ int main(int argc, char** argv) {
                     append_str(live_tokens, next_asst, true);
                     live_ends_with_im_end = false;
                 } else {
-                    std::fprintf(stderr, "[Local-Quen4-35B-Apple-M4-Engine: tool round cap reached (%d)]\n", kMaxToolRounds);
+                    std::fprintf(stderr, "%s[Local-Quen4-35B-Apple-M4-Engine: tool round cap reached (%d)]%s\n",
+                                 c_meta_e, kMaxToolRounds, c_rst_e);
                     live_ends_with_im_end = true;
                 }
                 live_needs_close_think = false;
@@ -592,14 +663,36 @@ int main(int argc, char** argv) {
             return 0;
         }
 
-        std::printf("Local-Quen4-35B-Apple-M4-Engine interactive chat ready (%s, type 'exit' or 'quit' to stop; Ctrl+C interrupts reply).\n",
-                    enable_tools ? "tools enabled: write_file/read_file/bash" : "tools disabled");
-        std::string line;
-        for (;;) {
-            std::printf("\nYou > ");
+        if (clean_chat_ui) {
+            std::printf("\x1b[2J\x1b[3J\x1b[H");
             std::fflush(stdout);
-            if (!std::getline(std::cin, line)) break;
+        } else {
+            std::printf("Local-Quen4-35B-Apple-M4-Engine interactive chat ready (%s, type 'exit' or 'quit' to stop; Ctrl+C interrupts reply).\n",
+                        enable_tools ? "tools enabled: write_file/read_file/bash" : "tools disabled");
+        }
+        std::string line;
+        bool first_turn = true;
+        for (;;) {
+            std::printf("%s%s", (clean_chat_ui && first_turn) ? "" : "\n", c_you);
+            std::fflush(stdout);
+            first_turn = false;
+            if (!std::getline(std::cin, line)) {
+                if (use_ansi_out) {
+                    std::printf("%s\n", c_reset);
+                    std::fflush(stdout);
+                }
+                break;
+            }
+            if (use_ansi_out) {
+                std::printf("%s", c_reset);
+                std::fflush(stdout);
+            }
             if (line == "exit" || line == "quit" || line == "/exit" || line == "/quit") break;
+            if (line == "/help") {
+                std::printf("%s[/help | /reset | /clear | /think | /nothink | /effort off|low|high|xhigh | /tools on|off | /exit | /quit]%s\n",
+                            c_meta_o, c_reset);
+                continue;
+            }
             if (line == "/reset" || line == "/clear") {
                 history.clear();
                 live_tokens.clear();
@@ -608,13 +701,13 @@ int main(int argc, char** argv) {
                 live_ends_with_im_end = false;
                 live_unfed_token = -1;
                 state.reset();
-                std::printf("[Conversation & prefix cache cleared]\n");
+                std::printf("%s[Conversation & prefix cache cleared]%s\n", c_meta_o, c_reset);
                 continue;
             }
             if (line == "/think")   { enable_thinking = true; effort = "high"; continue; }
             if (line == "/nothink") { enable_thinking = false; effort = "off"; continue; }
-            if (line == "/tools on")  { enable_tools = true;  tools_raw = builtin_chat_tools(); std::printf("[Tools enabled]\n"); continue; }
-            if (line == "/tools off") { enable_tools = false; std::printf("[Tools disabled]\n"); continue; }
+            if (line == "/tools on")  { enable_tools = true;  tools_raw = builtin_chat_tools(); std::printf("%s[Tools enabled]%s\n", c_meta_o, c_reset); continue; }
+            if (line == "/tools off") { enable_tools = false; std::printf("%s[Tools disabled]%s\n", c_meta_o, c_reset); continue; }
             if (line.rfind("/effort ", 0) == 0) {
                 effort = line.substr(8);
                 enable_thinking = (effort != "off");

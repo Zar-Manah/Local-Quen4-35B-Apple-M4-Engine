@@ -1,0 +1,34 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-verify:
+    name: Build & Verify (macOS ARM64)
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Show toolchain info
+        run: |
+          sw_vers
+          uname -m
+          clang++ --version
+
+      - name: Build engine (MCPU=native)
+        run: make MCPU=native -j4
+
+      - name: Run kernel, parser & sampler self-test
+        run: ./Local-Quen4-35B-Apple-M4-Engine --verify-quant
+
+      - name: Smoke-check CLI help
+        run: ./Local-Quen4-35B-Apple-M4-Engine --help >/dev/null
