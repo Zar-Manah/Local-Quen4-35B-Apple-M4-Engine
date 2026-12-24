@@ -11,7 +11,7 @@
 
 **[Quick Start](#quick-start) · [Clean Chat UI](#clean-terminal-chat-ui-v110) · [Benchmarks](#real-device-profile--benchmarks) · [Architecture](#under-the-hood-architecture) · [CLI & Commands](#cli-reference) · [FAQ](#faq) · [Security](#security--privacy)**
 
-**Run `Qwen4-35B-A3B` (`36.01 GB` `Q4_K_M` MoE + Hyper-Connections + PLE + QSA) locally on a 16 GB unified-memory Apple Silicon M4 or M5 Mac — zero swap, zero Python, zero `ggml`, and an ultra-clean color-coded terminal chat UI.**
+**Run `Qwen4-35B-A3B` (`36.01 GB` `Q4_K_M` MoE + Hyper-Connections + PLE + QSA) locally on a 16 GB unified-memory Apple Silicon M4 or M5 Mac — zero swap, zero Python, zero `ggml`, with a clean color-coded terminal chat UI.**
 
 A `36.01 GB` `Q4_K_M` `Qwen4-35B-A3B` GGUF (`2.25 GiB` hot backbone + `13.11 GiB` `Q5_0` Per-Layer Embeddings + `18.16 GiB` sparse experts across 40 layers, 256 experts, top-8 routing) physically exceeds the entire 16 GB unified memory of base Apple Silicon M4 and M5 machines. Standard GPU/Metal runners (`MLX`, Metal `llama.cpp`) cannot fit a 36 GB model into 16 GB unified VRAM without OOM crashes or severe swap thrashing.
 
